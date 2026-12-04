@@ -56,6 +56,14 @@ function generateId() {
     : 1;
 }
 
+function isParentChildRelationship(relationship) {
+  return ["parent", "child", "son", "daughter"].includes(relationship.type);
+}
+
+function getParentChildRelationships() {
+  return relationships.filter(isParentChildRelationship);
+}
+
 /** Calculate age or "N/A" */
 function calculateAge(birth, death) {
     if (!birth) return "N/A";
@@ -88,24 +96,36 @@ function calculateAverageAge() {
 }
 
 function calculateGenerations() {
-    const generations = new Set();
-    
-    function findGeneration(memberId, gen = 0) {
-        generations.add(gen);
-        const children = relationships
-            .filter(r => r.from === memberId && r.type === 'parent')
-            .map(r => r.to);
-            
-        children.forEach(childId => findGeneration(childId, gen + 1));
-    }
-    
-    // Find root members (those without parents)
-    const rootMembers = familyMembers.filter(m => 
-        !relationships.some(r => r.to === m.id && r.type === 'parent')
-    );
-    
-    rootMembers.forEach(m => findGeneration(m.id));
-    return generations.size;
+  const generations = new Map();
+  const childrenByParent = new Map();
+  const parentChildRelationships = getParentChildRelationships();
+
+  parentChildRelationships.forEach((relationship) => {
+    if (!childrenByParent.has(relationship.from)) childrenByParent.set(relationship.from, []);
+    childrenByParent.get(relationship.from).push(relationship.to);
+  });
+
+  function assignGeneration(memberId, generation = 0, path = new Set()) {
+    if (path.has(memberId)) return;
+    const existingGeneration = generations.get(memberId);
+    if (existingGeneration !== undefined && existingGeneration >= generation) return;
+    generations.set(memberId, generation);
+
+    const nextPath = new Set(path).add(memberId);
+    (childrenByParent.get(memberId) || []).forEach((childId) => {
+      assignGeneration(childId, generation + 1, nextPath);
+    });
+  }
+
+  const rootMembers = familyMembers.filter((member) =>
+    !parentChildRelationships.some((relationship) => relationship.to === member.id)
+  );
+  rootMembers.forEach((member) => assignGeneration(member.id));
+  familyMembers.forEach((member) => {
+    if (!generations.has(member.id)) assignGeneration(member.id);
+  });
+
+  return new Set(generations.values()).size;
 }
 
 function countRelationshipTypes() {
@@ -128,11 +148,10 @@ function groupBirthsByDecade() {
 function calculateSiblingStats() {
   const siblingGroups = new Map();
   
-  relationships
-    .filter(r => r.type === 'parent')
+  getParentChildRelationships()
     .forEach(r => {
-      const siblings = relationships
-        .filter(r2 => r2.type === 'parent' && r2.from === r.from)
+      const siblings = getParentChildRelationships()
+        .filter(r2 => r2.from === r.from)
         .map(r2 => r2.to);
       
       siblings.forEach(s => siblingGroups.set(s, siblings.length));

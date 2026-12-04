@@ -130,14 +130,27 @@ async function exportFamilyTreePDF() {
 function getFamilyConnectionsArray(member) {
     const connections = [];
     const parents = relationships
-        .filter(r => r.to === member.id && r.type === 'parent')
+        .filter(r => r.to === member.id && isParentChildRelationship(r))
         .map(r => familyMembers.find(m => m.id === r.from))
         .filter(m => m);
         
-    const children = relationships
-        .filter(r => r.from === member.id && r.type === 'parent')
-        .map(r => familyMembers.find(m => m.id === r.to))
-        .filter(m => m);
+    const childRecords = relationships
+        .filter(r => r.from === member.id && isParentChildRelationship(r))
+        .map(relationship => ({
+            relationship,
+            child: familyMembers.find(m => m.id === relationship.to)
+        }))
+        .filter(record => record.child);
+    const sons = childRecords.filter(({ relationship, child }) =>
+        child.gender === "male" || (!child.gender && relationship.type === "son")
+    ).map(record => record.child);
+    const daughters = childRecords.filter(({ relationship, child }) =>
+        child.gender === "female" || (!child.gender && relationship.type === "daughter")
+    ).map(record => record.child);
+    const unspecifiedChildren = childRecords.filter(({ relationship, child }) =>
+        child.gender !== "male" && child.gender !== "female" &&
+        relationship.type !== "son" && relationship.type !== "daughter"
+    ).map(record => record.child);
         
     const spouses = relationships
         .filter(r => (r.from === member.id || r.to === member.id) && r.type === 'spouse')
@@ -150,8 +163,14 @@ function getFamilyConnectionsArray(member) {
     if (spouses.length) {
         connections.push(`Spouses: ${spouses.map(s => s.name).join(', ')}`);
     }
-    if (children.length) {
-        connections.push(`Children: ${children.map(c => c.name).join(', ')}`);
+    if (sons.length) {
+        connections.push(`Sons: ${sons.map(c => c.name).join(', ')}`);
+    }
+    if (daughters.length) {
+        connections.push(`Daughters: ${daughters.map(c => c.name).join(', ')}`);
+    }
+    if (unspecifiedChildren.length) {
+        connections.push(`Children: ${unspecifiedChildren.map(c => c.name).join(', ')}`);
     }
     return connections.length ? connections : ['No family connections found'];
 }

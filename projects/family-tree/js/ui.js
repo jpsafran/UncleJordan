@@ -135,13 +135,14 @@ function showEnlargedPhoto(src) {
         photoModal.id = 'photo-modal';
         photoModal.className = 'photo-modal';
         photoModal.innerHTML = `
-            <span class="close" onclick="closePhotoModal()">&times;</span>
+            <button type="button" class="close" aria-label="Close enlarged photo">&times;</button>
             <img src="" alt="Enlarged photo">
         `;
         document.body.appendChild(photoModal);
     }
 
     // Set image and show modal
+    photoModal.querySelector('.close').onclick = closePhotoModal;
     const img = photoModal.querySelector('img');
     img.src = src;
     photoModal.style.display = 'flex';
@@ -235,7 +236,7 @@ function showEditModal(member) {
             member.birth = birthInput.value;
             member.birthPlace = birthPlaceInput.value;
             member.death = deathInput.value;
-            member.deathPlace = deathInput.value;
+            member.deathPlace = deathPlaceInput.value;
             member.details = detailsInput.value;
             member.image = imageInput.value;
             member.gender = genderSelect.value;
@@ -247,7 +248,7 @@ function showEditModal(member) {
                 birth: birthInput.value,
                 birthPlace: birthPlaceInput.value,
                 death: deathInput.value,
-                deathPlace: deathInput.value,
+                deathPlace: deathPlaceInput.value,
                 details: detailsInput.value,
                 image: imageInput.value,
                 gender: genderSelect.value,
@@ -280,7 +281,8 @@ function showRelationshipModal(member) {
         
         <label for="rel-type">Relationship type:</label>
         <select id="rel-type">
-            <option value="parent">Parent</option>
+            <option value="parent">Other person is this person's parent</option>
+            <option value="child">Other person is this person's child</option>
             <option value="spouse">Spouse</option>
             <option value="sibling">Sibling</option>
         </select>
@@ -323,19 +325,25 @@ function saveRelationship(fromId) {
     const targetId = parseInt(document.getElementById("rel-target").value, 10);
     const type = document.getElementById("rel-type").value;
     const marriageDate = document.getElementById("marriage-date")?.value;
+    const from = type === "parent" ? targetId : fromId;
+    const to = type === "parent" ? fromId : targetId;
+    const storedType = type === "parent" || type === "child" ? "parent" : type;
     
-    // Remove any existing relationships of same type between these members
-    relationships = relationships.filter(r => 
-        !((r.from === fromId && r.to === targetId) || 
-          (r.from === targetId && r.to === fromId && r.type === type))
-    );
+    relationships = relationships.filter((relationship) => {
+        const sameDirection = relationship.from === from && relationship.to === to;
+        const sameSpousePair = storedType === "spouse" && relationship.type === "spouse" &&
+            relationship.from === to && relationship.to === from;
+        const sameParentChildPair = storedType === "parent" &&
+            isParentChildRelationship(relationship) && sameDirection;
+        return !(sameSpousePair || sameParentChildPair || (sameDirection && relationship.type === storedType));
+    });
     
     // Add new relationship with marriage date if applicable
     relationships.push({ 
-        from: fromId, 
-        to: targetId, 
-        type: type,
-        marriageDate: type === "spouse" ? marriageDate : null
+        from,
+        to,
+        type: storedType,
+        marriageDate: storedType === "spouse" ? marriageDate : null
     });
     
     saveData();
@@ -368,8 +376,16 @@ function showManageRelationshipsModal(member) {
         const otherId = rel.from === member.id ? rel.to : rel.from;
         const otherMember = familyMembers.find(m => m.id === otherId);
         
+        const otherName = otherMember?.name || "Unknown";
+        const otherGender = otherMember?.gender;
+        const description = isParentChildRelationship(rel)
+            ? (rel.from === member.id
+                ? `${otherGender === "male" ? "Son" : otherGender === "female" ? "Daughter" : "Child"}: ${otherName}`
+                : `Parent: ${otherName}`)
+            : `${capitalize(rel.type)} of ${otherName}`;
+
         li.innerHTML = `
-            <span>${rel.type} → ${otherMember?.name || "Unknown"}</span>
+            <span>${description}</span>
             <button class="rel-delete-btn" onclick="deleteRelationship(${rel.from}, ${rel.to}, '${rel.type}')">×</button>
         `;
         
@@ -549,14 +565,27 @@ function renderTimeline() {
 function getFamilyConnections(member) {
     const connections = [];
     const parents = relationships
-        .filter(r => r.to === member.id && r.type === 'parent')
+        .filter(r => r.to === member.id && isParentChildRelationship(r))
         .map(r => familyMembers.find(m => m.id === r.from))
         .filter(m => m);
         
-    const children = relationships
-        .filter(r => r.from === member.id && r.type === 'parent')
-        .map(r => familyMembers.find(m => m.id === r.to))
-        .filter(m => m);
+    const childRecords = relationships
+        .filter(r => r.from === member.id && isParentChildRelationship(r))
+        .map(relationship => ({
+            relationship,
+            child: familyMembers.find(m => m.id === relationship.to)
+        }))
+        .filter(record => record.child);
+    const sons = childRecords.filter(({ relationship, child }) =>
+        child.gender === "male" || (!child.gender && relationship.type === "son")
+    ).map(record => record.child);
+    const daughters = childRecords.filter(({ relationship, child }) =>
+        child.gender === "female" || (!child.gender && relationship.type === "daughter")
+    ).map(record => record.child);
+    const unspecifiedChildren = childRecords.filter(({ relationship, child }) =>
+        child.gender !== "male" && child.gender !== "female" &&
+        relationship.type !== "son" && relationship.type !== "daughter"
+    ).map(record => record.child);
         
     const spouses = relationships
         .filter(r => (r.from === member.id || r.to === member.id) && r.type === 'spouse')
@@ -569,8 +598,14 @@ function getFamilyConnections(member) {
     if (spouses.length) {
         connections.push(`Spouses: ${spouses.map(s => s.name).join(', ')}`);
     }
-    if (children.length) {
-        connections.push(`Children: ${children.map(c => c.name).join(', ')}`);
+    if (sons.length) {
+        connections.push(`Sons: ${sons.map(c => c.name).join(', ')}`);
+    }
+    if (daughters.length) {
+        connections.push(`Daughters: ${daughters.map(c => c.name).join(', ')}`);
+    }
+    if (unspecifiedChildren.length) {
+        connections.push(`Children: ${unspecifiedChildren.map(c => c.name).join(', ')}`);
     }
     
     return connections.length ? connections.join('<br>') : 'No family connections found';

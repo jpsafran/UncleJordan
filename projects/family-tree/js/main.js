@@ -12,17 +12,113 @@ document.addEventListener("DOMContentLoaded", initApp);
 
 let zoom; // D3 zoom behavior
 let currentContextMember = null; // also stored in window.currentContextMember
+let familyAtlasMap = null;
+let familyAtlasMarkers = null;
+let familyAtlasPlayback = null;
+let familyAtlasBusy = false;
+let familyAtlasRefreshing = false;
+let familyAtlasReturnFocus = null;
+
+function drawRelationshipLines(linesGroup) {
+  const membersById = new Map(familyMembers.map((member) => [member.id, member]));
+  const parentLinks = getParentChildRelationships();
+  const parentIdsByChild = new Map();
+
+  parentLinks.forEach((relationship) => {
+    if (!parentIdsByChild.has(relationship.to)) parentIdsByChild.set(relationship.to, new Set());
+    parentIdsByChild.get(relationship.to).add(relationship.from);
+  });
+
+  const childrenByParentSet = new Map();
+  parentIdsByChild.forEach((parentIds, childId) => {
+    const key = [...parentIds].sort((a, b) => a - b).join(":");
+    if (!childrenByParentSet.has(key)) childrenByParentSet.set(key, { parentIds: [...parentIds], childIds: [] });
+    childrenByParentSet.get(key).childIds.push(childId);
+  });
+
+  function haveSameParents(firstId, secondId) {
+    const firstParents = parentIdsByChild.get(firstId);
+    const secondParents = parentIdsByChild.get(secondId);
+    return firstParents?.size > 0 && firstParents.size === secondParents?.size &&
+      [...firstParents].every((parentId) => secondParents.has(parentId));
+  }
+
+  relationships.filter((relationship) => !isParentChildRelationship(relationship)).forEach((relationship) => {
+    if (relationship.type === "sibling" && haveSameParents(relationship.from, relationship.to)) return;
+    const from = membersById.get(relationship.from);
+    const to = membersById.get(relationship.to);
+    if (!from || !to) return;
+    linesGroup.append("line")
+      .attr("x1", from.x)
+      .attr("y1", from.y)
+      .attr("x2", to.x)
+      .attr("y2", to.y)
+      .attr("stroke", "#999")
+      .attr("stroke-width", 2)
+      .attr("stroke-dasharray", relationship.type === "spouse" ? "4,2" : null);
+  });
+
+  const forkedChildren = new Set();
+  childrenByParentSet.forEach(({ parentIds, childIds }) => {
+    if (parentIds.length !== 2) return;
+    const [firstParentId, secondParentId] = parentIds;
+    const spouseRelationship = relationships.find((relationship) =>
+      relationship.type === "spouse" &&
+      ((relationship.from === firstParentId && relationship.to === secondParentId) ||
+        (relationship.from === secondParentId && relationship.to === firstParentId))
+    );
+    if (!spouseRelationship) return;
+
+    const spouseFrom = membersById.get(spouseRelationship.from);
+    const spouseTo = membersById.get(spouseRelationship.to);
+    const children = childIds.map((id) => membersById.get(id)).filter(Boolean);
+    if (!spouseFrom || !spouseTo || !children.length) return;
+
+    const midpointX = (spouseFrom.x + spouseTo.x) / 2;
+    const midpointY = (spouseFrom.y + spouseTo.y) / 2;
+    const childY = children.reduce((total, child) => total + child.y, 0) / children.length;
+    const direction = childY >= midpointY ? 1 : -1;
+    const branchY = childY - direction * 40;
+    const minChildX = Math.min(...children.map((child) => child.x));
+    const maxChildX = Math.max(...children.map((child) => child.x));
+    const trunkJoinX = Math.max(minChildX, Math.min(midpointX, maxChildX));
+
+    linesGroup.append("path")
+      .attr("d", `M ${midpointX} ${midpointY} V ${branchY} H ${trunkJoinX} M ${minChildX} ${branchY} H ${maxChildX}`)
+      .attr("fill", "none")
+      .attr("stroke", "#999")
+      .attr("stroke-width", 2);
+
+    children.forEach((child) => {
+      linesGroup.append("path")
+        .attr("d", `M ${child.x} ${branchY} V ${child.y - direction * 30}`)
+        .attr("fill", "none")
+        .attr("stroke", "#999")
+        .attr("stroke-width", 2);
+      forkedChildren.add(child.id);
+    });
+  });
+
+  parentLinks.forEach((relationship) => {
+    if (forkedChildren.has(relationship.to)) return;
+    const from = membersById.get(relationship.from);
+    const to = membersById.get(relationship.to);
+    if (!from || !to) return;
+    linesGroup.append("line")
+      .attr("x1", from.x)
+      .attr("y1", from.y)
+      .attr("x2", to.x)
+      .attr("y2", to.y)
+      .attr("stroke", "#999")
+      .attr("stroke-width", 2);
+  });
+}
 
 function initApp() {
   setupUI();
   setupZoom();
   adjustTreeContainer();
   render(); // Initial render
-
-  // Add analytics button handler
-  document.querySelector('.toolbar button:contains("Analytics")').onclick = () => {
-    showAnalyticsModal();
-  };
 
   window.addEventListener("resize", () => {
     adjustTreeContainer();
@@ -53,21 +149,7 @@ function render() {
   const linesGroup = svg.append("g").attr("id", "lines-group");
   const nodesGroup = svg.append("g").attr("id", "nodes-group");
 
-  // Draw lines first
-  relationships.forEach((rel) => {
-    const fromM = familyMembers.find((m) => m.id === rel.from);
-    const toM = familyMembers.find((m) => m.id === rel.to);
-    if (!fromM || !toM) return;
-    linesGroup
-      .append("line")
-      .attr("x1", fromM.x)
-      .attr("y1", fromM.y)
-      .attr("x2", toM.x)
-      .attr("y2", toM.y)
-      .attr("stroke", "#999")
-      .attr("stroke-width", 2)
-      .attr("stroke-dasharray", rel.type === "spouse" ? "4,2" : null);
-  });
+  drawRelationshipLines(linesGroup);
 
   // Draw nodes
   const nodes = nodesGroup.selectAll(".person-node")
@@ -151,6 +233,9 @@ function render() {
 
   // Center the view
   centerNodes();
+  if (familyAtlasMap && document.getElementById("family-atlas").classList.contains("visible")) {
+    initializeFamilyAtlas();
+  }
 }
 
 // Text wrapping function
@@ -310,6 +395,273 @@ function centerNodes() {
   d3.select("#tree-svg").call(zoom.transform, transform);
 }
 
+function sortByGeneration() {
+  const componentParent = new Map(familyMembers.map((member) => [member.id, member.id]));
+  function findComponent(memberId) {
+    const parentId = componentParent.get(memberId);
+    if (parentId !== memberId) componentParent.set(memberId, findComponent(parentId));
+    return componentParent.get(memberId);
+  }
+
+  function joinComponents(firstId, secondId) {
+    const first = findComponent(firstId);
+    const second = findComponent(secondId);
+    if (first !== second) componentParent.set(second, first);
+  }
+
+  relationships.filter((relationship) => ["spouse", "sibling"].includes(relationship.type))
+    .forEach((relationship) => {
+      if (componentParent.has(relationship.from) && componentParent.has(relationship.to)) {
+        joinComponents(relationship.from, relationship.to);
+      }
+    });
+
+  const parentIdsByChild = new Map();
+  getParentChildRelationships().forEach((relationship) => {
+    if (!parentIdsByChild.has(relationship.to)) parentIdsByChild.set(relationship.to, new Set());
+    parentIdsByChild.get(relationship.to).add(relationship.from);
+  });
+  parentIdsByChild.forEach((parentIds) => {
+    const parents = [...parentIds];
+    for (let index = 1; index < parents.length; index++) {
+      joinComponents(parents[0], parents[index]);
+    }
+  });
+
+  const parentIdsByMember = new Map();
+  getParentChildRelationships().forEach((relationship) => {
+    if (!parentIdsByMember.has(relationship.to)) parentIdsByMember.set(relationship.to, []);
+    parentIdsByMember.get(relationship.to).push(relationship.from);
+  });
+  const spouseIdsByMember = new Map();
+  relationships.filter((relationship) => relationship.type === "spouse").forEach((relationship) => {
+    if (!spouseIdsByMember.has(relationship.from)) spouseIdsByMember.set(relationship.from, []);
+    if (!spouseIdsByMember.has(relationship.to)) spouseIdsByMember.set(relationship.to, []);
+    spouseIdsByMember.get(relationship.from).push(relationship.to);
+    spouseIdsByMember.get(relationship.to).push(relationship.from);
+  });
+
+  function getMemberParentComponents(memberId) {
+    const ownParents = parentIdsByMember.get(memberId) || [];
+    const parentIds = ownParents.length
+      ? ownParents
+      : (spouseIdsByMember.get(memberId) || []).flatMap((spouseId) => parentIdsByMember.get(spouseId) || []);
+    return [...new Set(parentIds.map(findComponent))].sort((a, b) => a - b);
+  }
+
+  const membersByComponent = new Map();
+  familyMembers.forEach((member) => {
+    const componentId = findComponent(member.id);
+    if (!membersByComponent.has(componentId)) membersByComponent.set(componentId, []);
+    membersByComponent.get(componentId).push(member);
+  });
+
+  const parentsByComponent = new Map();
+  getParentChildRelationships().forEach((relationship) => {
+    const parentComponent = findComponent(relationship.from);
+    const childComponent = findComponent(relationship.to);
+    if (parentComponent === childComponent) return;
+    if (!parentsByComponent.has(childComponent)) parentsByComponent.set(childComponent, new Set());
+    parentsByComponent.get(childComponent).add(parentComponent);
+  });
+
+  const generationGroupByComponent = new Map(
+    [...membersByComponent.keys()].map((componentId) => [componentId, componentId])
+  );
+  function findGenerationGroup(componentId) {
+    const parentId = generationGroupByComponent.get(componentId);
+    if (parentId !== componentId) {
+      generationGroupByComponent.set(componentId, findGenerationGroup(parentId));
+    }
+    return generationGroupByComponent.get(componentId);
+  }
+
+  function joinGenerationGroups(firstId, secondId) {
+    const first = findGenerationGroup(firstId);
+    const second = findGenerationGroup(secondId);
+    if (first !== second) generationGroupByComponent.set(second, first);
+  }
+
+  relationships.filter((relationship) => relationship.type === "spouse").forEach((relationship) => {
+    const firstParentGroups = (parentIdsByMember.get(relationship.from) || [])
+      .map(findComponent);
+    const secondParentGroups = (parentIdsByMember.get(relationship.to) || [])
+      .map(findComponent);
+    const spouseParentGroups = [...new Set([...firstParentGroups, ...secondParentGroups])];
+    for (let index = 1; index < spouseParentGroups.length; index++) {
+      joinGenerationGroups(spouseParentGroups[0], spouseParentGroups[index]);
+    }
+  });
+
+  const parentGroupsByGenerationGroup = new Map();
+  parentsByComponent.forEach((parentComponentIds, childComponentId) => {
+    const childGroupId = findGenerationGroup(childComponentId);
+    parentComponentIds.forEach((parentComponentId) => {
+      const parentGroupId = findGenerationGroup(parentComponentId);
+      if (parentGroupId === childGroupId) return;
+      if (!parentGroupsByGenerationGroup.has(childGroupId)) {
+        parentGroupsByGenerationGroup.set(childGroupId, new Set());
+      }
+      parentGroupsByGenerationGroup.get(childGroupId).add(parentGroupId);
+    });
+  });
+
+  const generationByGroup = new Map();
+  const visiting = new Set();
+  function getGeneration(groupId) {
+    if (generationByGroup.has(groupId)) return generationByGroup.get(groupId);
+    if (visiting.has(groupId)) return 0;
+    visiting.add(groupId);
+    const parentIds = [...(parentGroupsByGenerationGroup.get(groupId) || [])];
+    const generation = parentIds.length
+      ? Math.max(...parentIds.map((parentId) => getGeneration(parentId) + 1))
+      : 0;
+    visiting.delete(groupId);
+    generationByGroup.set(groupId, generation);
+    return generation;
+  }
+
+  const componentsByGeneration = new Map();
+  membersByComponent.forEach((members, componentId) => {
+    const generation = getGeneration(findGenerationGroup(componentId));
+    if (!componentsByGeneration.has(generation)) componentsByGeneration.set(generation, []);
+    componentsByGeneration.get(generation).push(componentId);
+  });
+
+  const memberGap = 150;
+  const familyGap = 70;
+  const componentCenters = new Map();
+
+  function getSpouseGroups(members) {
+    const memberIds = new Set(members.map((member) => member.id));
+    const spouseGroupParent = new Map(members.map((member) => [member.id, member.id]));
+
+    function findSpouseGroup(memberId) {
+      const parentId = spouseGroupParent.get(memberId);
+      if (parentId !== memberId) {
+        spouseGroupParent.set(memberId, findSpouseGroup(parentId));
+      }
+      return spouseGroupParent.get(memberId);
+    }
+
+    relationships.filter((relationship) =>
+      relationship.type === "spouse" && memberIds.has(relationship.from) && memberIds.has(relationship.to)
+    ).forEach((relationship) => {
+      const firstGroup = findSpouseGroup(relationship.from);
+      const secondGroup = findSpouseGroup(relationship.to);
+      if (firstGroup !== secondGroup) spouseGroupParent.set(secondGroup, firstGroup);
+    });
+
+    const groupsByRoot = new Map();
+    members.forEach((member) => {
+      const root = findSpouseGroup(member.id);
+      if (!groupsByRoot.has(root)) groupsByRoot.set(root, []);
+      groupsByRoot.get(root).push(member);
+    });
+
+    return [...groupsByRoot.values()].map((groupMembers) => {
+      const anchors = groupMembers.flatMap((member) => getMemberParentComponents(member.id))
+        .map((parentId) => componentCenters.get(parentId))
+        .filter(Number.isFinite);
+      return {
+        members: groupMembers,
+        anchorX: anchors.length
+          ? anchors.reduce((sum, x) => sum + x, 0) / anchors.length
+          : groupMembers.reduce((sum, member) => sum + member.x, 0) / groupMembers.length,
+        currentX: groupMembers.reduce((sum, member) => sum + member.x, 0) / groupMembers.length
+      };
+    }).sort((a, b) => a.anchorX - b.anchorX || a.currentX - b.currentX);
+  }
+
+  [...componentsByGeneration.keys()].sort((a, b) => a - b).forEach((generation) => {
+    const blocksByParents = new Map();
+    (componentsByGeneration.get(generation) || []).forEach((componentId) => {
+      const parentComponentIds = [...(parentsByComponent.get(componentId) || [])]
+        .sort((a, b) => a - b);
+      const key = parentComponentIds.length
+        ? `parents:${parentComponentIds.join(":")}`
+        : `component:${componentId}`;
+      if (!blocksByParents.has(key)) {
+        blocksByParents.set(key, { parentComponentIds, componentIds: [] });
+      }
+      blocksByParents.get(key).componentIds.push(componentId);
+    });
+
+    const blocks = [...blocksByParents.values()].map((block) => {
+      block.units = block.componentIds.map((componentId) => {
+        const members = membersByComponent.get(componentId);
+        const spouseGroups = getSpouseGroups(members);
+        return {
+          componentId,
+          members,
+          spouseGroups,
+          width: spouseGroups.reduce((sum, group) => sum + group.members.length * memberGap, 0) +
+            Math.max(0, spouseGroups.length - 1) * familyGap,
+          anchorX: spouseGroups.reduce((sum, group) => sum + group.anchorX, 0) / spouseGroups.length
+        };
+      }).sort((a, b) => a.anchorX - b.anchorX);
+
+      const parentCenters = block.parentComponentIds
+        .map((componentId) => componentCenters.get(componentId))
+        .filter(Number.isFinite);
+      block.anchorX = parentCenters.length
+        ? parentCenters.reduce((sum, x) => sum + x, 0) / parentCenters.length
+        : block.units.reduce((sum, unit) => sum + unit.anchorX, 0) / block.units.length;
+      block.width = block.units.reduce((sum, unit) => sum + unit.width, 0) +
+        Math.max(0, block.units.length - 1) * familyGap;
+      return block;
+    }).sort((a, b) => a.anchorX - b.anchorX);
+
+    let rightEdge = -Infinity;
+    blocks.forEach((block) => {
+      const minimumCenter = rightEdge === -Infinity
+        ? -Infinity
+        : rightEdge + familyGap + block.width / 2;
+      const blockCenter = Math.max(block.anchorX, minimumCenter);
+      let unitLeft = blockCenter - block.width / 2;
+
+      block.units.forEach((unit) => {
+        let groupLeft = unitLeft;
+        unit.spouseGroups.forEach((group) => {
+          const groupWidth = group.members.length * memberGap;
+          const groupCenter = groupLeft + groupWidth / 2;
+          group.members.sort((first, second) => {
+            const firstAnchors = getMemberParentComponents(first.id)
+              .map((parentId) => componentCenters.get(parentId))
+              .filter(Number.isFinite);
+            const secondAnchors = getMemberParentComponents(second.id)
+              .map((parentId) => componentCenters.get(parentId))
+              .filter(Number.isFinite);
+            const firstAnchor = firstAnchors.length
+              ? firstAnchors.reduce((sum, x) => sum + x, 0) / firstAnchors.length
+              : first.x;
+            const secondAnchor = secondAnchors.length
+              ? secondAnchors.reduce((sum, x) => sum + x, 0) / secondAnchors.length
+              : second.x;
+            return firstAnchor - secondAnchor || first.x - second.x;
+          });
+
+          group.members.forEach((member, index) => {
+            member.x = groupCenter + (index - (group.members.length - 1) / 2) * memberGap;
+            member.y = 120 + generation * 280;
+          });
+          groupLeft += groupWidth + familyGap;
+        });
+        componentCenters.set(
+          unit.componentId,
+          unit.members.reduce((sum, member) => sum + member.x, 0) / unit.members.length
+        );
+        unitLeft += unit.width + familyGap;
+      });
+
+      rightEdge = blockCenter + block.width / 2;
+    });
+  });
+
+  saveData();
+  render();
+}
+
 /* ---------- Dragging Nodes ---------- */
 function dragStarted(event, d) {
   d3.select(this).raise().classed("active", true);
@@ -331,21 +683,7 @@ function dragEnded(event, d) {
 function updateLines() {
   const linesGroup = d3.select("#lines-group");
   linesGroup.selectAll("*").remove();
-
-  relationships.forEach((rel) => {
-    const fromM = familyMembers.find((m) => m.id === rel.from);
-    const toM = familyMembers.find((m) => m.id === rel.to);
-    if (!fromM || !toM) return;
-    linesGroup
-      .append("line")
-      .attr("x1", fromM.x)
-      .attr("y1", fromM.y)
-      .attr("x2", toM.x)
-      .attr("y2", toM.y)
-      .attr("stroke", "#999")
-      .attr("stroke-width", 2)
-      .attr("stroke-dasharray", rel.type === "spouse" ? "4,2" : null);
-  });
+  drawRelationshipLines(linesGroup);
 }
 
 /* ---------- Toolbar & UI ---------- */
@@ -358,6 +696,7 @@ function setupUI() {
   document.getElementById("export-btn").onclick = exportData;
   // Import
   document.getElementById("import-file").onchange = importData;
+  document.getElementById("sort-generations-btn").onclick = sortByGeneration;
   // Search
   document.getElementById("search-input").addEventListener("input", function(e) {
     const searchTerm = e.target.value.toLowerCase();
@@ -379,6 +718,26 @@ function setupUI() {
   timelineBtn.textContent = "Timeline";
   timelineBtn.onclick = toggleTimeline;
   document.querySelector(".toolbar").appendChild(timelineBtn);
+
+  const atlasBtn = document.createElement("button");
+  atlasBtn.id = "family-atlas-btn";
+  atlasBtn.textContent = "Family Atlas";
+  atlasBtn.setAttribute("aria-controls", "family-atlas");
+  atlasBtn.setAttribute("aria-expanded", "false");
+  atlasBtn.onclick = toggleFamilyAtlas;
+  document.querySelector(".toolbar").appendChild(atlasBtn);
+
+  document.getElementById("atlas-close-btn").onclick = closeFamilyAtlas;
+  document.getElementById("atlas-fit-btn").onclick = fitFamilyAtlasPlaces;
+  document.getElementById("atlas-decade-slider").addEventListener("input", updateFamilyAtlas);
+  document.getElementById("atlas-play-btn").onclick = toggleFamilyAtlasPlayback;
+  document.getElementById("atlas-locate-btn").onclick = locateFamilyPlaces;
+  document.getElementById("atlas-refresh-btn").onclick = refreshFamilyAtlas;
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && document.getElementById("family-atlas").classList.contains("visible")) {
+      closeFamilyAtlas();
+    }
+  });
 
   // Add Reset button handler
   document.getElementById("reset-btn").onclick = () => {
@@ -526,11 +885,10 @@ function calculateFamilyLongevity() {
 function calculateSiblingStats() {
   const siblingGroups = new Map();
   
-  relationships
-    .filter(r => r.type === 'parent')
+  getParentChildRelationships()
     .forEach(r => {
-      const siblings = relationships
-        .filter(r2 => r2.type === 'parent' && r2.from === r.from)
+      const siblings = getParentChildRelationships()
+        .filter(r2 => r2.from === r.from)
         .map(r2 => r2.to);
       
       siblings.forEach(s => siblingGroups.set(s, siblings.length));
@@ -596,5 +954,288 @@ function toggleTimeline() {
   timeline.classList.toggle("visible");
   if (timeline.classList.contains("visible")) {
     renderTimeline();
+  }
+}
+
+function toggleFamilyAtlas() {
+  const panel = document.getElementById("family-atlas");
+  if (panel.classList.contains("visible")) {
+    closeFamilyAtlas();
+    return;
+  }
+
+  familyAtlasReturnFocus = document.activeElement;
+  panel.classList.add("visible");
+  panel.setAttribute("aria-hidden", "false");
+  document.getElementById("family-atlas-btn").setAttribute("aria-expanded", "true");
+  document.getElementById("atlas-close-btn").focus();
+  initializeFamilyAtlas();
+}
+
+function closeFamilyAtlas() {
+  const panel = document.getElementById("family-atlas");
+  panel.classList.remove("visible");
+  panel.setAttribute("aria-hidden", "true");
+  document.getElementById("family-atlas-btn").setAttribute("aria-expanded", "false");
+  stopFamilyAtlasPlayback();
+  if (familyAtlasReturnFocus && typeof familyAtlasReturnFocus.focus === "function") {
+    familyAtlasReturnFocus.focus();
+  }
+}
+
+function initializeFamilyAtlas() {
+  const status = document.getElementById("atlas-status");
+  if (!window.L) {
+    status.textContent = "The map library could not load. Check your internet connection and reopen the atlas.";
+    return;
+  }
+
+  if (!familyAtlasMap) {
+    familyAtlasMap = L.map("family-map", { worldCopyJump: true }).setView([25, 0], 2);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 18,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
+    }).addTo(familyAtlasMap);
+    familyAtlasMarkers = L.layerGroup().addTo(familyAtlasMap);
+  }
+
+  const years = getFamilyAtlasEvents().map((event) => event.year);
+  const slider = document.getElementById("atlas-decade-slider");
+  if (years.length) {
+    const firstDecade = Math.floor(Math.min(...years) / 10) * 10;
+    const lastDecade = Math.floor(Math.max(...years) / 10) * 10;
+    const previousDecade = Number(slider.value);
+    const wasInitialized = slider.dataset.initialized === "true";
+    slider.min = String(firstDecade);
+    slider.max = String(Math.max(firstDecade, lastDecade));
+    slider.value = String(wasInitialized
+      ? Math.min(lastDecade, Math.max(firstDecade, previousDecade))
+      : lastDecade);
+    slider.dataset.initialized = "true";
+    slider.disabled = false;
+  } else {
+    slider.min = "0";
+    slider.max = "0";
+    slider.value = "0";
+    slider.disabled = true;
+  }
+
+  updateFamilyAtlas();
+  requestAnimationFrame(() => familyAtlasMap.invalidateSize());
+}
+
+function getFamilyAtlasEvents() {
+  const events = [];
+  familyMembers.forEach((member) => {
+    [
+      { type: "birth", date: member.birth, place: member.birthPlace },
+      { type: "death", date: member.death, place: member.deathPlace }
+    ].forEach(({ type, date, place }) => {
+      if (!date || !place || !String(place).trim()) return;
+      const parsedDate = new Date(date);
+      if (Number.isNaN(parsedDate.getTime())) return;
+      const location = member[`${type}Location`];
+      const matchingPlace = normalizeMapPlace(place);
+      const coordinates = location && normalizeMapPlace(location.place) === matchingPlace
+        ? { lat: Number(location.lat), lon: Number(location.lon) }
+        : null;
+      const validCoordinates = coordinates && Number.isFinite(coordinates.lat) && Number.isFinite(coordinates.lon) &&
+        Math.abs(coordinates.lat) <= 90 && Math.abs(coordinates.lon) <= 180;
+      events.push({
+        member,
+        type,
+        date,
+        year: parsedDate.getFullYear(),
+        place: String(place).trim(),
+        coordinates: validCoordinates ? coordinates : null
+      });
+    });
+  });
+  return events;
+}
+
+function normalizeMapPlace(place) {
+  return String(place || "").trim().replace(/\s+/g, " ").toLocaleLowerCase();
+}
+
+function updateFamilyAtlas() {
+  if (!familyAtlasMap || !familyAtlasMarkers) return;
+  familyAtlasMarkers.clearLayers();
+
+  const decade = Number(document.getElementById("atlas-decade-slider").value);
+  const events = getFamilyAtlasEvents().filter((event) => event.year >= decade && event.year < decade + 10);
+  const mappedEvents = events.filter((event) => event.coordinates);
+  const groups = new Map();
+  mappedEvents.forEach((event) => {
+    const { lat, lon } = event.coordinates;
+    const key = `${lat.toFixed(4)}:${lon.toFixed(4)}`;
+    if (!groups.has(key)) groups.set(key, { lat, lon, events: [] });
+    groups.get(key).events.push(event);
+  });
+
+  groups.forEach((group) => {
+    const births = group.events.filter((event) => event.type === "birth").length;
+    const deaths = group.events.length - births;
+    const color = births && deaths ? "#c98a37" : births ? "#27765b" : "#c65e4d";
+    const marker = L.circleMarker([group.lat, group.lon], {
+      radius: Math.min(28, 10 + Math.sqrt(group.events.length) * 4),
+      color: "#ffffff",
+      weight: 2,
+      fillColor: color,
+      fillOpacity: 0.84
+    });
+    marker.bindTooltip(String(group.events.length), { direction: "top", className: "atlas-marker-tooltip" });
+    marker.bindPopup(createFamilyAtlasPopup(group.events));
+    familyAtlasMarkers.addLayer(marker);
+  });
+
+  const decadeLabel = decade === 0 && !events.length ? "No dates" : `${decade}s`;
+  document.getElementById("atlas-decade").textContent = decadeLabel;
+  const allEvents = getFamilyAtlasEvents();
+  const allMapped = allEvents.filter((event) => event.coordinates).length;
+  const missingPlaces = new Set(allEvents.filter((event) => !event.coordinates).map((event) => normalizeMapPlace(event.place)));
+  document.getElementById("atlas-summary").textContent = events.length
+    ? `${events.length} recorded event${events.length === 1 ? "" : "s"} · ${mappedEvents.length} mapped · ${groups.size} hotspot${groups.size === 1 ? "" : "s"}`
+    : allEvents.length ? `No recorded events in the ${decadeLabel} decade.` : "Add birth/death dates and places to see family hotspots.";
+
+  const locateButton = document.getElementById("atlas-locate-btn");
+  locateButton.disabled = familyAtlasBusy || missingPlaces.size === 0;
+  locateButton.textContent = familyAtlasBusy ? "Locating..." : missingPlaces.size ? `Locate ${missingPlaces.size} place${missingPlaces.size === 1 ? "" : "s"}` : "All places located";
+  const refreshButton = document.getElementById("atlas-refresh-btn");
+  refreshButton.disabled = familyAtlasBusy || allEvents.length === 0;
+  refreshButton.textContent = familyAtlasBusy && familyAtlasRefreshing ? "Refreshing..." : "Refresh places";
+  if (!familyAtlasBusy) {
+    document.getElementById("atlas-status").textContent = allEvents.length
+      ? `${allMapped} of ${allEvents.length} dated events have map coordinates. Place names are sent to OpenStreetMap only when you choose Locate places.`
+      : "Place names are sent to OpenStreetMap only when you choose Locate places. Results are saved with this family tree.";
+  }
+  document.getElementById("atlas-play-btn").disabled = document.getElementById("atlas-decade-slider").disabled;
+}
+
+function createFamilyAtlasPopup(events) {
+  const popup = document.createElement("div");
+  popup.className = "atlas-popup";
+  const heading = document.createElement("strong");
+  heading.textContent = events[0].place;
+  popup.appendChild(heading);
+
+  events.forEach((event) => {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "atlas-popup-event";
+    row.textContent = `${event.member.name} · ${event.type === "birth" ? "Born" : "Died"} ${event.year}`;
+    row.addEventListener("click", () => {
+      window.currentContextMember = event.member;
+      closeFamilyAtlas();
+      showInfoModal(event.member);
+    });
+    popup.appendChild(row);
+  });
+  return popup;
+}
+
+function fitFamilyAtlasPlaces() {
+  if (!familyAtlasMap) return;
+  const points = getFamilyAtlasEvents()
+    .filter((event) => event.coordinates)
+    .map((event) => [event.coordinates.lat, event.coordinates.lon]);
+  if (points.length === 1) familyAtlasMap.setView(points[0], 6);
+  else if (points.length) familyAtlasMap.fitBounds(L.latLngBounds(points).pad(0.18), { maxZoom: 7 });
+}
+
+function toggleFamilyAtlasPlayback() {
+  if (familyAtlasPlayback) {
+    stopFamilyAtlasPlayback();
+    return;
+  }
+
+  const slider = document.getElementById("atlas-decade-slider");
+  const button = document.getElementById("atlas-play-btn");
+  if (slider.disabled || Number(slider.value) >= Number(slider.max)) return;
+  button.textContent = "Pause";
+  button.setAttribute("aria-label", "Pause timeline");
+  familyAtlasPlayback = window.setInterval(() => {
+    const nextDecade = Number(slider.value) + 10;
+    if (nextDecade > Number(slider.max)) {
+      stopFamilyAtlasPlayback();
+      return;
+    }
+    slider.value = String(nextDecade);
+    updateFamilyAtlas();
+  }, 900);
+}
+
+function stopFamilyAtlasPlayback() {
+  if (familyAtlasPlayback) window.clearInterval(familyAtlasPlayback);
+  familyAtlasPlayback = null;
+  const button = document.getElementById("atlas-play-btn");
+  if (button) {
+    button.textContent = "Play";
+    button.setAttribute("aria-label", "Play timeline");
+  }
+}
+
+function refreshFamilyAtlas() {
+  if (familyAtlasBusy) return;
+  initializeFamilyAtlas();
+  locateFamilyPlaces(true);
+}
+
+async function locateFamilyPlaces(refreshExisting = false) {
+  if (familyAtlasBusy) return;
+  const events = getFamilyAtlasEvents();
+  const places = [...new Set(events.filter((event) => refreshExisting || !event.coordinates).map((event) => event.place))];
+  if (!places.length) return;
+
+  familyAtlasBusy = true;
+  familyAtlasRefreshing = refreshExisting;
+  updateFamilyAtlas();
+  let located = 0;
+  let notFound = 0;
+  const locationsByPlace = new Map();
+  try {
+    for (let index = 0; index < places.length; index++) {
+      if (index > 0) await new Promise((resolve) => window.setTimeout(resolve, 1100));
+      const place = places[index];
+      try {
+        const query = new URLSearchParams({ q: place, format: "jsonv2", limit: "1" });
+        const response = await fetch(`https://nominatim.openstreetmap.org/search?${query}`, {
+          headers: { Accept: "application/json" }
+        });
+        if (!response.ok) throw new Error(`Geocoder returned ${response.status}`);
+        const results = await response.json();
+        const result = results[0];
+        if (!result) {
+          notFound++;
+          continue;
+        }
+        const coordinates = { lat: Number(result.lat), lon: Number(result.lon) };
+        if (!Number.isFinite(coordinates.lat) || !Number.isFinite(coordinates.lon)) {
+          notFound++;
+          continue;
+        }
+        locationsByPlace.set(normalizeMapPlace(place), { place, ...coordinates });
+        located++;
+      } catch (error) {
+        console.warn(`Could not locate ${place}:`, error);
+        notFound++;
+      }
+    }
+
+    familyMembers.forEach((member) => {
+      ["birth", "death"].forEach((type) => {
+        const place = member[`${type}Place`];
+        const location = locationsByPlace.get(normalizeMapPlace(place));
+        if (location) member[`${type}Location`] = location;
+      });
+    });
+    saveData();
+  } finally {
+    familyAtlasBusy = false;
+    familyAtlasRefreshing = false;
+    updateFamilyAtlas();
+    document.getElementById("atlas-status").textContent =
+      `${refreshExisting ? "Refreshed" : "Located"} ${located} place${located === 1 ? "" : "s"}${notFound ? `; ${notFound} could not be matched` : ""}. Coordinates are saved with this family tree.`;
+    fitFamilyAtlasPlaces();
   }
 }
