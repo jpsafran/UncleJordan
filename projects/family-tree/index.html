@@ -10,6 +10,9 @@
   <link rel="stylesheet" href="css/styles.css" /> <!-- Ensure this matches your file name exactly -->
   <!-- D3 library -->
   <script src="https://d3js.org/d3.v7.min.js"></script>
+  <!-- Leaflet map library -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
   <!-- PDF Export libraries -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
@@ -35,13 +38,14 @@
             <path d="M47 80 L53 80 L53 90 L47 90 Z" 
                   fill="#8b4513"/>
         </svg>
-        <h1>Uncle Jordan's Family Tree</h1>
+        <h1>Jordan's Workshop — Family Tree</h1>
     </div>
   </header>
 
   <div class="toolbar">
     <a href="../../index.html" class="toolbar-btn">← Return Home</a>
     <button id="add-member-btn" aria-label="Add Member">Add Member</button>
+    <button id="sort-generations-btn" aria-label="Sort by Generation">Sort Generations</button>
     <button id="export-btn" aria-label="Export JSON">Export JSON</button>
     <input type="file" id="import-file" aria-label="Import JSON File" />
     <input type="text" id="search-input" placeholder="Search..." aria-label="Search Family Members" />
@@ -131,9 +135,43 @@
     <div class="timeline-content"></div>
   </div>
 
+  <section id="family-atlas" class="family-atlas" role="dialog" aria-modal="true" aria-labelledby="atlas-title" aria-hidden="true">
+    <header class="atlas-header">
+      <div>
+        <h2 id="atlas-title">Family Atlas</h2>
+        <p>Recorded family events across time</p>
+      </div>
+      <div class="atlas-header-actions">
+        <button id="atlas-fit-btn" type="button" title="Fit mapped places">Fit places</button>
+        <button id="atlas-close-btn" type="button" aria-label="Close Family Atlas" title="Close">&times;</button>
+      </div>
+    </header>
+    <div id="family-map" role="application" aria-label="Map of recorded family events"></div>
+    <div class="atlas-controls">
+      <div class="atlas-period">
+        <strong id="atlas-decade">No dates</strong>
+        <span id="atlas-summary" aria-live="polite">Add dated family events to begin.</span>
+      </div>
+      <div class="atlas-scrubber">
+        <button id="atlas-play-btn" type="button" aria-label="Play timeline" title="Play timeline">Play</button>
+        <input id="atlas-decade-slider" type="range" min="0" max="0" step="10" value="0" aria-label="Decade shown on the map" disabled />
+      </div>
+      <div class="atlas-legend" aria-label="Map legend">
+        <span><i class="atlas-dot atlas-birth-dot"></i> Births</span>
+        <span><i class="atlas-dot atlas-death-dot"></i> Deaths</span>
+      </div>
+      <div class="atlas-location-actions">
+        <button id="atlas-locate-btn" type="button">Locate places</button>
+        <button id="atlas-refresh-btn" type="button" title="Refresh coordinates for all recorded places">Refresh places</button>
+        <p id="atlas-status" aria-live="polite">Place names are sent to OpenStreetMap only when you choose Locate places. Results are saved with this family tree.</p>
+      </div>
+      <p class="atlas-footnote">Hotspots show recorded births and deaths only; movement between recorded events is not inferred.</p>
+    </div>
+  </section>
+
   <!-- Photo Modal for enlarged images -->
   <div id="photo-modal" class="photo-modal">
-    <span class="close">&times;</span>
+    <button type="button" class="close" aria-label="Close enlarged photo">&times;</button>
     <img src="" alt="Enlarged photo">
   </div>
 </body>
