@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Learn Hebrew</title>
+<style>
+:root{
+  --bg:#07101f;--panel:#13233e;--gold:#ffd76a;--blue:#77c8ff;
+  --green:#50e3a4;--red:#ff7180;--text:#f7f8ff;--muted:#b7c4d9;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:auto}
+body{
+  margin:0;min-height:100vh;color:var(--text);
+  font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  background:radial-gradient(circle at 50% -10%,#274c86,transparent 38%),linear-gradient(180deg,#07101f,#0d1b31);
+}
+.stars{position:fixed;inset:0;pointer-events:none;opacity:.55;background-image:radial-gradient(white 1px,transparent 1px),radial-gradient(white 1px,transparent 1px);background-size:48px 48px,83px 83px;background-position:0 0,24px 33px}
+main{position:relative;width:min(1050px,calc(100% - 28px));margin:auto;padding:25px 0 48px}
+h1{text-align:center;color:var(--gold);margin:0;font-size:clamp(2rem,6vw,3.4rem)}
+.subtitle{text-align:center;color:var(--muted);margin:8px 0 22px}
+.tabs,.prayers,.controls{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:12px 0}
+button{
+  border:0;border-radius:11px;padding:11px 15px;cursor:pointer;
+  background:var(--gold);color:#16233b;font-weight:800;font-size:.95rem
+}
+button:hover{filter:brightness(1.08)}
+.tab,.prayer{
+  color:var(--text);background:rgba(19,35,62,.88);
+  border:1px solid rgba(255,255,255,.15);border-radius:999px
+}
+.tab.active,.prayer.active{background:var(--gold);color:#17233b}
+.panel{
+  background:rgba(19,35,62,.94);border:1px solid rgba(255,255,255,.14);
+  border-radius:22px;padding:clamp(19px,4vw,32px);box-shadow:0 20px 60px rgba(0,0,0,.28)
+}
+#title{text-align:center;color:var(--gold);margin:0 0 16px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin-bottom:15px}
+.stat{background:rgba(0,0,0,.18);border-radius:10px;padding:9px;text-align:center;color:var(--muted);font-size:.78rem}
+.stat strong{display:block;color:var(--text);font-size:1.1rem;margin-top:3px}
+.progress{height:13px;border-radius:999px;overflow:hidden;background:#060d1a;margin-bottom:20px}
+#bar{height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--green),var(--gold));transition:width .2s}
+#section{color:var(--gold);text-align:center;text-transform:uppercase;letter-spacing:.1em;font-size:.75rem;font-weight:800}
+#line{
+  direction:rtl;text-align:right;min-height:112px;margin-top:10px;padding:18px;
+  background:rgba(0,0,0,.18);border-radius:14px;
+  font-family:"Noto Serif Hebrew","Times New Roman",serif;font-size:clamp(1.45rem,4vw,2.1rem);line-height:1.8
+}
+.word{display:inline-block;margin:0 2px;padding:0 4px;border-radius:5px;color:#aeb8c8}
+.word.done{color:var(--green)} .word.current{color:#16233b;background:var(--gold);box-shadow:0 0 14px var(--gold)}
+.target{text-align:center;margin-top:20px;color:var(--muted)}
+#target{display:block;color:var(--gold);font:clamp(2.2rem,7vw,4rem)/1.3 "Noto Serif Hebrew","Times New Roman",serif}
+form{display:flex;gap:9px;justify-content:center;margin-top:12px}
+input{
+  width:min(550px,100%);background:#07101f;color:var(--text);border:2px solid transparent;
+  border-radius:11px;padding:14px;font-size:1.06rem;outline:none
+}
+input:focus{border-color:var(--blue)}
+#message{min-height:25px;text-align:center;margin:13px 0 0;font-weight:800}
+.good{color:var(--green)}.bad{color:var(--red)}
+#hint{background:transparent;color:var(--muted);padding:8px;margin-top:5px}
+#reader{
+  display:none;position:fixed;inset:0;z-index:10;padding:22px;overflow:auto;
+  background:rgba(0,0,0,.78)
+}
+#reader.open{display:block}
+.reader-box{
+  width:min(900px,100%);margin:auto;background:#13233e;border:1px solid rgba(255,255,255,.16);
+  padding:30px;border-radius:20px;position:relative
+}
+#close{position:absolute;right:12px;top:12px;border-radius:50%;background:var(--red);color:#fff;font-size:1.4rem;padding:5px 12px}
+.reader-section{padding:16px 0;border-bottom:1px solid rgba(255,255,255,.14)}
+.reader-section h3{color:var(--gold);margin:0 0 8px}
+.hebrew{direction:rtl;text-align:right;font:1.45rem/1.8 "Noto Serif Hebrew","Times New Roman",serif}
+.translit{color:var(--blue);line-height:1.65;margin-top:8px}
+#complete{display:none;text-align:center}
+@media(max-width:600px){.stats{grid-template-columns:repeat(2,1fr)}form{flex-direction:column}form button{min-height:47px}}
+</style>
+</head>
+<body>
+<div class="stars"></div>
+<main>
+  <nav style="margin-bottom:10px"><a href="../../index.html" style="color:var(--gold);font-weight:800;text-decoration:none">← Back to Jordan's Workshop</a></nav>
+  <h1>✦ Learn Hebrew ✦</h1>
+  <p class="subtitle">Practice Jewish prayers and blessings one word at a time.</p>
+
+  <div class="tabs" id="tabs"></div>
+  <div class="prayers" id="prayers"></div>
+
+  <section class="panel" id="game">
+    <h2 id="title"></h2>
+
+    <div class="stats">
+      <div class="stat">Word<strong id="wordcount"></strong></div>
+      <div class="stat">Attempt<strong id="attempt"></strong></div>
+      <div class="stat">Best Run<strong id="best"></strong></div>
+      <div class="stat">Current Run<strong id="streak"></strong></div>
+    </div>
+
+    <div class="progress"><div id="bar"></div></div>
+    <div id="section"></div>
+    <div id="line"></div>
+
+    <div class="target">
+      Type the transliteration of:
+      <strong id="target"></strong>
+    </div>
+
+    <div class="controls">
+      <button id="hearword" type="button">🔊 Hear word</button>
+      <button id="hearall" type="button">▶ Hear full prayer</button>
+      <button id="readall" type="button">📖 Read full prayer</button>
+      <label style="color:var(--muted);padding:10px">
+        <input id="autospeak" type="checkbox"> Auto-speak
+      </label>
+    </div>
+
+    <form id="form">
+      <input id="answer" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Type transliteration…">
+      <button type="submit">Advance</button>
+    </form>
+
+    <button id="hint" type="button">Need a hint?</button>
+    <div id="message"></div>
+  </section>
+
+  <section class="panel" id="complete">
+    <h2 style="color:var(--gold)">🏆 Perfect Run!</h2>
+    <p>You completed the entire prayer without an error.</p>
+    <button id="again">Practice again</button>
+  </section>
+</main>
+
+<section id="reader" aria-hidden="true">
+  <div class="reader-box">
+    <button id="close" type="button">×</button>
+    <h2 id="readertitle" style="color:var(--gold);margin-top:0"></h2>
+    <div id="readercontent"></div>
+  </div>
+</section>
+
+<script>
+const P = (title, lines) => {
+  const words = [];
+  lines.forEach(([section, hebrew, transliteration], lineIndex) => {
+    const hw = hebrew.trim().split(/\s+/);
+    const tw = transliteration.trim().split(/\s+/);
+    if (hw.length !== tw.length) console.error("Mismatch:", title, section);
+    hw.forEach((h, i) => words.push({h, a:tw[i] || "", section, lineIndex, wordIndex:i, hw}));
+  });
+  return {title, lines, words};
+};
+
+const library = {
+  "Shabbat Dinner": [
+    P("Shabbat Candles", [
+      ["Candle blessing","בָּרוּךְ אַתָּה ה׳ אֱלֹהֵינוּ מֶלֶךְ הָעוֹלָם אֲשֶׁר קִדְּשָׁנוּ בְּמִצְוֹתָיו וְצִוָּנוּ לְהַדְלִיק נֵר שֶׁל שַׁבָּת","baruch atah adonai eloheinu melech haolam asher kideshanu bemitzvotav vetzivanu lehadlik ner shel shabbat"]
+    ]),
+    P("Shalom Aleichem", [
+      ["Welcome","שָׁלוֹם עֲלֵיכֶם מַלְאֲכֵי הַשָּׁרֵת מַלְאֲכֵי עֶלְיוֹן מִמֶּלֶךְ מַלְכֵי הַמְּלָכִים הַקָּדוֹשׁ בָּרוּךְ הוּא","shalom aleichem malachei hasharet malachei elyon mimelech malchei hamelachim hakadosh baruch hu"],
+      ["Come in peace","בּוֹאֲכֶם לְשָׁלוֹם מַלְאֲכֵי הַשָּׁלוֹם מַלְאֲכֵי עֶלְיוֹן מִמֶּלֶךְ מַלְכֵי הַמְּלָכִים הַקָּדוֹשׁ בָּרוּךְ הוּא","boachem leshalom malachei hashalom malachei elyon mimelech malchei hamelachim hakadosh baruch hu"],
+      ["Bless me","בָּרְכוּנִי לְשָׁלוֹם מַלְאֲכֵי הַשָּׁלוֹם מַלְאֲכֵי עֶלְיוֹן מִמֶּלֶךְ מַלְכֵי הַמְּלָכִים הַקָּדוֹשׁ בָּרוּךְ הוּא","barchuni leshalom malachei hashalom malachei elyon mimelech malchei hamelachim hakadosh baruch hu"],
+      ["Departure","צֵאתְכֶם לְשָׁלוֹם מַלְאֲכֵי הַשָּׁלוֹם מַלְאֲכֵי עֶלְיוֹן מִמֶּלֶךְ מַלְכֵי הַמְּלָכִים הַקָּדוֹשׁ בָּרוּךְ הוּא","tzeitchem leshalom malachei hashalom malachei elyon mimelech malchei hamelachim hakadosh baruch hu"]
+    ]),
+    P("Friday Night Kiddush", [
+      ["Vayechulu","וַיְהִי עֶרֶב וַיְהִי בֹקֶר יוֹם הַשִּׁשִּׁי","vayehi erev vayehi voker yom hashishi"],
+      ["Vayechulu","וַיְכֻלּוּ הַשָּׁמַיִם וְהָאָרֶץ וְכָל צְבָאָם","vayechulu hashamayim vehaaretz vechol tzevaam"],
+      ["Vayechulu","וַיְכַל אֱלֹהִים בַּיּוֹם הַשְּׁבִיעִי מְלַאכְתּוֹ אֲשֶׁר עָשָׂה","vayechal elohim bayom hashvii melachto asher asah"],
+      ["Vayechulu","וַיִּשְׁבֹּת בַּיּוֹם הַשְּׁבִיעִי מִכָּל מְלַאכְתּוֹ אֲשֶׁר עָשָׂה","vayishbot bayom hashvii mikol melachto asher asah"],
+      ["Vayechulu","וַיְבָרֶךְ אֱלֹהִים אֶת יוֹם הַשְּׁבִיעִי וַיְקַדֵּשׁ אֹתוֹ","vayevarech elohim et yom hashvii vayekadesh oto"],
+      ["Wine blessing","בָּרוּךְ אַתָּה ה׳ אֱלֹהֵינוּ מֶלֶךְ הָעוֹלָם בּוֹרֵא פְּרִי הַגָּפֶן","baruch atah adonai eloheinu melech haolam borei peri hagafen"],
+      ["Kiddush","בָּרוּךְ אַתָּה ה׳ אֱלֹהֵינוּ מֶלֶךְ הָעוֹלָם אֲשֶׁר קִדְּשָׁנוּ בְּמִצְוֹתָיו וְרָצָה בָנוּ","baruch atah adonai eloheinu melech haolam asher kideshanu bemitzvotav veratzah vanu"],
+      ["Kiddush","וְשַׁבַּת קָדְשׁוֹ בְּאַהֲבָה וּבְרָצוֹן הִנְחִילָנוּ זִכָּרוֹן לְמַעֲשֵׂה בְרֵאשִׁית","veshabbat kodsho beahavah uveratzon hinchilanu zikaron lemaaseh vereishit"],
+      ["Kiddush","כִּי הוּא יוֹם תְּחִלָּה לְמִקְרָאֵי קֹדֶשׁ זֵכֶר לִיצִיאַת מִצְרָיִם","ki hu yom techilah lemikraei kodesh zecher litziat mitzrayim"],
+      ["Kiddush","כִּי בָנוּ בָחַרְתָּ וְאוֹתָנוּ קִדַּשְׁתָּ מִכָּל הָעַמִּים","ki vanu vacharta veotanu kidashta mikol haamim"],
+      ["Closing","בָּרוּךְ אַתָּה ה׳ מְקַדֵּשׁ הַשַּׁבָּת","baruch atah adonai mekadesh hashabbat"]
+    ]),
+    P("Hand Washing", [
+      ["Washing","בָּרוּךְ אַתָּה ה׳ אֱלֹהֵינוּ מֶלֶךְ הָעוֹלָם אֲשֶׁר קִדְּשָׁנוּ בְּמִצְוֹתָיו וְצִוָּנוּ עַל נְטִילַת יָדָיִם","baruch atah adonai eloheinu melech haolam asher kideshanu bemitzvotav vetzivanu al netilat yadayim"]
+    ]),
+    P("Challah — Hamotzi", [
+      ["Hamotzi","בָּרוּךְ אַתָּה ה׳ אֱלֹהֵינוּ מֶלֶךְ הָעוֹלָם הַמּוֹצִיא לֶחֶם מִן הָאָרֶץ","baruch atah adonai eloheinu melech haolam hamotzi lechem min haaretz"]
+    ])
+  ],
+
+  "Shabbat Day & Havdalah": [
+    P("Shabbat Morning Kiddush", [
+      ["Opening","וְשָׁמְרוּ בְנֵי יִשְׂרָאֵל אֶת הַשַּׁבָּת לַעֲשׂוֹת אֶת הַשַּׁבָּת לְדֹרֹתָם בְּרִית עוֹלָם","veshamru venei yisrael et hashabbat laasot et hashabbat ledorotam brit olam"],
+      ["Wine blessing","בָּרוּךְ אַתָּה ה׳ אֱלֹהֵינוּ מֶלֶךְ הָעוֹלָם בּוֹרֵא פְּרִי הַגָּפֶן","baruch atah adonai eloheinu melech haolam borei peri hagafen"]
+    ]),
+    P("Havdalah", [
+      ["Wine","בָּרוּךְ אַתָּה ה׳ אֱלֹהֵינוּ מֶלֶךְ הָעוֹלָם בּוֹרֵא פְּרִי הַגָּפֶן","baruch atah adonai eloheinu melech haolam borei peri hagafen"],
+      ["Spices","בָּרוּךְ אַתָּה ה׳ אֱלֹהֵינוּ מֶלֶךְ הָעוֹלָם בּוֹרֵא מִינֵי בְשָׂמִים","baruch atah adonai eloheinu melech haolam borei minei vesamim"],
+      ["Fire","בָּרוּךְ אַתָּה ה׳ אֱלֹהֵינוּ מֶלֶךְ הָעוֹלָם בּוֹרֵא מְאוֹרֵי הָאֵשׁ","baruch atah adonai eloheinu melech haolam borei meorei haesh"],
+      ["Separation","בָּרוּךְ אַתָּה ה׳ אֱלֹהֵינוּ מֶלֶךְ הָעוֹלָם הַמַּבְדִּיל בֵּין קֹדֶשׁ לְחֹל בֵּין אוֹר לְחֹשֶׁךְ בֵּין יִשְׂרָאֵל לָעַמִּים","baruch atah adonai eloheinu melech haolam hamavdil bein kodesh lechol bein or lechoshech bein yisrael laamim"],
+      ["Closing","בָּרוּךְ אַתָּה ה׳ הַמַּבְדִּיל בֵּין קֹדֶשׁ לְחֹל","baruch atah adonai hamavdil bein kodesh lechol"]
+    ])
+  ],
+
+  "Hanukkah": [
+    P("Hanukkah Candle Blessings", [
+      ["Blessing one","בָּרוּךְ אַתָּה ה׳ אֱלֹהֵינוּ מֶלֶךְ הָעוֹלָם אֲשֶׁר קִדְּשָׁנוּ בְּמִצְוֹתָיו וְצִוָּנוּ לְהַדְלִיק נֵר שֶׁל חֲנֻכָּה","baruch atah adonai eloheinu melech haolam asher kideshanu bemitzvotav vetzivanu lehadlik ner shel chanukah"],
+      ["Blessing two","בָּרוּךְ אַתָּה ה׳ אֱלֹהֵינוּ מֶלֶךְ הָעוֹלָם שֶׁעָשָׂה נִסִּים לַאֲבוֹתֵינוּ בַּיָּמִים הָהֵם בַּזְּמַן הַזֶּה","baruch atah adonai eloheinu melech haolam sheasah nisim laavoteinu bayamim hahem bazman hazeh"],
+      ["First night only","בָּרוּךְ אַתָּה ה׳ אֱלֹהֵינוּ מֶלֶךְ הָעוֹלָם שֶׁהֶחֱיָנוּ וְקִיְּמָנוּ וְהִגִּיעָנוּ לַזְּמַן הַזֶּה","baruch atah adonai eloheinu melech haolam shehecheyanu vekiyemanu vehigianu lazman hazeh"]
+    ]),
+    P("Hanerot Halalu", [
+      ["Opening","הַנֵּרוֹת הַלָּלוּ אָנוּ מַדְלִיקִין עַל הַנִּסִּים וְעַל הַנִּפְלָאוֹת וְעַל הַתְּשׁוּעוֹת וְעַל הַמִּלְחָמוֹת","hanerot halalu anu madlikin al hanisim veal haniflaot veal hateshuot veal hamilchamot"],
+      ["Opening","שֶׁעָשִׂיתָ לַאֲבוֹתֵינוּ בַּיָּמִים הָהֵם בַּזְּמַן הַזֶּה","sheasita laavoteinu bayamim hahem bazman hazeh"]
+    ]),
+    P("Maoz Tzur", [
+      ["Verse one","מָעוֹז צוּר יְשׁוּעָתִי לְךָ נָאֶה לְשַׁבֵּחַ","maoz tzur yeshuati lecha naeh leshabeach"],
+      ["Verse one","תִּכּוֹן בֵּית תְּפִלָּתִי וְשָׁם תּוֹדָה נְזַבֵּחַ","tikon beit tefilati vesham todah nezabeach"]
+    ])
+  ],
+
+  "High Holidays": [
+    P("Rosh Hashanah Essentials", [
+      ["Candles","בָּרוּךְ אַתָּה ה׳ אֱלֹהֵינוּ מֶלֶךְ הָעוֹלָם אֲשֶׁר קִדְּשָׁנוּ בְּמִצְוֹתָיו וְצִוָּנוּ לְהַדְלִיק נֵר שֶׁל יוֹם הַזִּכָּרוֹן","baruch atah adonai eloheinu melech haolam asher kideshanu bemitzvotav vetzivanu lehadlik ner shel yom hazikaron"],
+      ["Apple","בָּרוּךְ אַתָּה ה׳ אֱלֹהֵינוּ מֶלֶךְ הָעוֹלָם בּוֹרֵא פְּרִי הָעֵץ","baruch atah adonai eloheinu melech haolam borei peri haetz"],
+      ["Apple prayer","יְהִי רָצוֹן מִלְּפָנֶיךָ ה׳ אֱלֹהֵינוּ וֵאלֹהֵי אֲבוֹתֵינוּ שֶׁתְּחַדֵּשׁ עָלֵינוּ שָׁנָה טוֹבָה וּמְתוּקָה","yehi ratzon milfanecha adonai eloheinu velohei avoteinu shetechadesh aleinu shanah tovah umetukah"]
+    ]),
+    P("Shofar Blessings", [
+      ["Shofar","בָּרוּךְ אַתָּה ה׳ אֱלֹהֵינוּ מֶלֶךְ הָעוֹלָם אֲשֶׁר קִדְּשָׁנוּ בְּמִצְוֹתָיו וְצִוָּנוּ לִשְׁמֹעַ קוֹל שׁוֹפָר","baruch atah adonai eloheinu melech haolam asher kideshanu bemitzvotav vetzivanu lishmoa kol shofar"],
+      ["Shehecheyanu","בָּרוּךְ אַתָּה ה׳ אֱלֹהֵינוּ מֶלֶךְ הָעוֹלָם שֶׁהֶחֱיָנוּ וְקִיְּמָנוּ וְהִגִּיעָנוּ לַזְּמַן הַזֶּה","baruch atah adonai eloheinu melech haolam shehecheyanu vekiyemanu vehigianu lazman hazeh"]
+    ])
+  ],
+
+  "Festivals & Hymns": [
+    P("Yom Tov Candles", [
+      ["Festival candles","בָּרוּךְ אַתָּה ה׳ אֱלֹהֵינוּ מֶלֶךְ הָעוֹלָם אֲשֶׁר קִדְּשָׁנוּ בְּמִצְוֹתָיו וְצִוָּנוּ לְהַדְלִיק נֵר שֶׁל יוֹם טוֹב","baruch atah adonai eloheinu melech haolam asher kideshanu bemitzvotav vetzivanu lehadlik ner shel yom tov"],
+      ["Shehecheyanu","בָּרוּךְ אַתָּה ה׳ אֱלֹהֵינוּ מֶלֶךְ הָעוֹלָם שֶׁהֶחֱיָנוּ וְקִיְּמָנוּ וְהִגִּיעָנוּ לַזְּמַן הַזֶּה","baruch atah adonai eloheinu melech haolam shehecheyanu vekiyemanu vehigianu lazman hazeh"]
+    ]),
+    P("Sukkot Blessings", [
+      ["Sukkah","בָּרוּךְ אַתָּה ה׳ אֱלֹהֵינוּ מֶלֶךְ הָעוֹלָם אֲשֶׁר קִדְּשָׁנוּ בְּמִצְוֹתָיו וְצִוָּנוּ לֵישֵׁב בַּסֻּכָּה","baruch atah adonai eloheinu melech haolam asher kideshanu bemitzvotav vetzivanu leishev basukkah"],
+      ["Lulav","בָּרוּךְ אַתָּה ה׳ אֱלֹהֵינוּ מֶלֶךְ הָעוֹלָם אֲשֶׁר קִדְּשָׁנוּ בְּמִצְוֹתָיו וְצִוָּנוּ עַל נְטִילַת לוּלָב","baruch atah adonai eloheinu melech haolam asher kideshanu bemitzvotav vetzivanu al netilat lulav"]
+    ]),
+    P("Pesach Four Questions", [
+      ["Opening","מַה נִּשְׁתַּנָּה הַלַּיְלָה הַזֶּה מִכָּל הַלֵּילוֹת","mah nishtanah halaylah hazeh mikol halelot"],
+      ["Question one","שֶׁבְּכָל הַלֵּילוֹת אָנוּ אוֹכְלִין חָמֵץ וּמַצָּה הַלַּיְלָה הַזֶּה כּוּלוֹ מַצָּה","shebechol halelot anu ochlin chametz umatzah halaylah hazeh kulo matzah"],
+      ["Question two","שֶׁבְּכָל הַלֵּילוֹת אָנוּ אוֹכְלִין שְׁאָר יְרָקוֹת הַלַּיְלָה הַזֶּה מָרוֹר","shebechol halelot anu ochlin shear yerakot halaylah hazeh maror"],
+      ["Question three","שֶׁבְּכָל הַלֵּילוֹת אֵין אָנוּ מַטְבִּילִין אֲפִילּוּ פַּעַם אֶחָת הַלַּיְלָה הַזֶּה שְׁתֵּי פְעָמִים","shebechol halelot ein anu matbilin afilu paam achat halaylah hazeh shtei feamim"],
+      ["Question four","שֶׁבְּכָל הַלֵּילוֹת אָנוּ אוֹכְלִין בֵּין יוֹשְׁבִין וּבֵין מְסֻבִּין הַלַּיְלָה הַזֶּה כֻּלָּנוּ מְסֻבִּין","shebechol halelot anu ochlin bein yoshvin uvein mesubin halaylah hazeh kulanu mesubin"]
+    ]),
+    P("Adon Olam", [
+      ["Opening","אֲדוֹן עוֹלָם אֲשֶׁר מָלַךְ בְּטֶרֶם כָּל יְצִיר נִבְרָא","adon olam asher malach beterem kol yetzir nivra"],
+      ["Opening","לְעֵת נַעֲשָׂה בְחֶפְצוֹ כֹּל אֲזַי מֶלֶךְ שְׁמוֹ נִקְרָא","leet naasah vecheftzo kol azai melech shemo nikra"],
+      ["Kingship","וְאַחֲרֵי כִּכְלוֹת הַכֹּל לְבַדּוֹ יִמְלֹךְ נוֹרָא","veacharei kichlot hakol levado yimloch nora"],
+      ["Eternity","וְהוּא הָיָה וְהוּא הֹוֶה וְהוּא יִהְיֶה בְּתִפְאָרָה","vehu haya vehu hove vehu yihye betifarah"],
+      ["Oneness","וְהוּא אֶחָד וְאֵין שֵׁנִי לְהַמְשִׁיל לוֹ לְהַחְבִּירָה","vehu echad veein sheni lehamshil lo lehachbirah"],
+      ["Without beginning or end","בְּלִי רֵאשִׁית בְּלִי תַכְלִית וְלוֹ הָעוֹז וְהַמִּשְׂרָה","bli reishit bli tachlit velo haoaz vehamisrah"],
+      ["My redeemer","וְהוּא אֵלִי וְחַי גֹּאֲלִי וְצוּר חֶבְלִי בְּעֵת צָרָה","vehu eli vechai goali vetzur chevli beet tzarah"],
+      ["My refuge","וְהוּא נִסִּי וּמָנוֹסִי מְנָת כּוֹסִי בְּיוֹם אֶקְרָא","vehu nisi umanoshi menat koshi beyom ekra"],
+      ["My soul","בְּיָדוֹ אַפְקִיד רוּחִי בְּעֵת אִישָׁן וְאָעִירָה","beyado afkid ruchi beet ishahn veaira"],
+      ["Closing","וְעִם רוּחִי גְּוִיָּתִי ה׳ לִי וְלֹא אִירָא","veim ruchi geviyati adonai li velo ira"]
+    ])
+  ]
+};
+
+const $ = id => document.getElementById(id);
+let category = Object.keys(library)[0];
+let lesson = library[category][0];
+let index = 0, attempt = 1, streak = 0, best = 0;
+
+function norm(s){return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z]/g,"")}
+function distance(a,b){
+  const d=Array.from({length:b.length+1},(_,i)=>[i]);
+  for(let j=0;j<=a.length;j++)d[0][j]=j;
+  for(let i=1;i<=b.length;i++)for(let j=1;j<=a.length;j++)
+    d[i][j]=b[i-1]===a[j-1]?d[i-1][j-1]:1+Math.min(d[i-1][j],d[i][j-1],d[i-1][j-1]);
+  return d[b.length][a.length];
+}
+function accepted(typed,answer){
+  if(typed===answer)return true;
+  const diff=distance(typed,answer);
+  return (answer.length>=5&&answer.length<=8&&diff<=1)||(answer.length>=9&&diff<=2);
+}
+function speak(text){
+  if(!("speechSynthesis"in window))return;
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(text);
+  u.lang="he-IL";u.rate=.68;u.pitch=1;
+  speechSynthesis.speak(u);
+}
+function renderTabs(){
+  $("tabs").innerHTML="";
+  Object.keys(library).forEach(c=>{
+    const b=document.createElement("button");
+    b.className="tab"+(c===category?" active":"");b.textContent=c;
+    b.onclick=()=>{category=c;lesson=library[c][0];reset();renderTabs();renderPrayers();render()};
+    $("tabs").appendChild(b);
+  });
+}
+function renderPrayers(){
+  $("prayers").innerHTML="";
+  library[category].forEach(p=>{
+    const b=document.createElement("button");
+    b.className="prayer"+(p===lesson?" active":"");b.textContent=p.title;
+    b.onclick=()=>{lesson=p;reset();renderPrayers();render()};
+    $("prayers").appendChild(b);
+  });
+}
+function reset(){index=0;attempt=1;streak=0}
+function render(){
+  if(index>=lesson.words.length){
+    $("game").style.display="none";$("complete").style.display="block";return;
+  }
+  $("game").style.display="block";$("complete").style.display="none";
+  const w=lesson.words[index];
+  const oldY=window.scrollY,oldX=window.scrollX;
+  $("title").textContent=lesson.title;
+  $("wordcount").textContent=`${index+1} / ${lesson.words.length}`;
+  $("attempt").textContent=attempt;$("best").textContent=best;$("streak").textContent=streak;
+  $("section").textContent=w.section;$("target").textContent=w.h;
+  $("bar").style.width=(index/lesson.words.length*100)+"%";
+  $("line").innerHTML="";
+  w.hw.forEach((x,i)=>{
+    const s=document.createElement("span");s.className="word";
+    if(i<w.wordIndex)s.classList.add("done");
+    if(i===w.wordIndex)s.classList.add("current");
+    s.textContent=x;$("line").appendChild(s);
+  });
+  $("answer").value="";$("message").textContent="";$("hint").textContent="Need a hint?";
+  $("answer").focus({preventScroll:true});
+  window.scrollTo(oldX,oldY);
+  if($("autospeak").checked)setTimeout(()=>speak(w.h),100);
+}
+$("form").onsubmit=e=>{
+  e.preventDefault();
+  const typed=norm($("answer").value),answer=norm(lesson.words[index].a);
+  if(!typed)return;
+  if(accepted(typed,answer)){
+    $("message").textContent="✓ Correct!";$("message").className="good";
+    index++;streak++;best=Math.max(best,index);setTimeout(render,230);
+  }else{
+    $("message").textContent=`✗ Answer: ${lesson.words[index].a}. Restarting this prayer.`;$("message").className="bad";
+    index=0;streak=0;attempt++;setTimeout(render,1300);
+  }
+};
+$("hearword").onclick=()=>speak(lesson.words[index].h);
+$("hearall").onclick=()=>speak(lesson.lines.map(x=>x[1]).join(" . "));
+$("hint").onclick=()=>{
+  const a=lesson.words[index].a,n=Math.max(1,Math.ceil(a.length/3));
+  $("hint").textContent="Hint: "+a.slice(0,n)+" _".repeat(Math.max(1,a.length-n));
+};
+$("readall").onclick=()=>{
+  $("readertitle").textContent=lesson.title;$("readercontent").innerHTML="";
+  lesson.lines.forEach(([section,h,t])=>{
+    const d=document.createElement("section");d.className="reader-section";
+    d.innerHTML=`<h3>${section}</h3><div class="hebrew">${h}</div><div class="translit">${t}</div>`;
+    $("readercontent").appendChild(d);
+  });
+  $("reader").classList.add("open");$("reader").setAttribute("aria-hidden","false");
+};
+function closeReader(){$("reader").classList.remove("open");$("reader").setAttribute("aria-hidden","true")}
+$("close").onclick=closeReader;
+$("reader").onclick=e=>{if(e.target===$("reader"))closeReader()};
+document.onkeydown=e=>{if(e.key==="Escape")closeReader()};
+$("again").onclick=()=>{reset();render()};
+
+renderTabs();renderPrayers();render();
+</script>
+</body>
+</html>
